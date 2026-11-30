@@ -56,7 +56,65 @@ func namesBucketSubresource(r *http.Request) bool {
 	return namesSubresource(r) || r.Header.Get(copySourceHeader) != ""
 }
 
+// bucketSubresourceNoop names a bucket subresource that s2 accepts but does not
+// store, mirroring the empty-tagging precedent for objects (handleGetObjectTagging):
+// s2 keeps no per-bucket configuration, so a request naming one of these succeeds
+// without changing the bucket. Many S3 clients tag or configure a bucket as part
+// of a standard provisioning routine (create bucket, then apply tags, encryption,
+// and access settings) and abort when any step fails; accepting the no-op
+// subresources lets such clients provision a bucket without s2 growing
+// configuration it would not enforce. Only the subresources listed here are
+// accepted; anything else stays NotImplemented. A copy-source header is never a
+// no-op: it is a copy with no key.
+func bucketSubresourceNoop(r *http.Request) (op string, ok bool) {
+	q := r.URL.Query()
+	if r.Header.Get(copySourceHeader) != "" {
+		return "", false
+	}
+	switch r.Method {
+	case http.MethodPut:
+		switch {
+		case q.Has("tagging"):
+			return "PutBucketTagging", true
+		case q.Has("encryption"):
+			return "PutBucketEncryption", true
+		case q.Has("publicAccessBlock"):
+			return "PutPublicAccessBlock", true
+		}
+	case http.MethodDelete:
+		switch {
+		case q.Has("publicAccessBlock"):
+			return "DeletePublicAccessBlock", true
+		case q.Has("ownershipControls"):
+			return "DeleteBucketOwnershipControls", true
+		}
+	}
+	return "", false
+}
+
+// handleBucketSubresourceNoop answers a no-op bucket subresource request with
+// status after confirming the bucket exists, so such a request can never create
+// a bucket: on a missing bucket it reports NotImplemented, as an unimplemented
+// subresource does.
+func handleBucketSubresourceNoop(s *server.Server, w http.ResponseWriter, r *http.Request, op string, status int) {
+	server.SetS3Operation(r, op)
+	exists, err := s.Buckets.Exists(r.Context(), r.PathValue("bucket"))
+	if err != nil {
+		writeS2Error(w, r, err)
+		return
+	}
+	if !exists {
+		writeError(w, r, "NotImplemented", "This operation is not implemented", http.StatusNotImplemented)
+		return
+	}
+	w.WriteHeader(status)
+}
+
 func handleCreateBucket(s *server.Server, w http.ResponseWriter, r *http.Request) {
+	if op, noop := bucketSubresourceNoop(r); noop {
+		handleBucketSubresourceNoop(s, w, r, op, http.StatusOK)
+		return
+	}
 	if namesBucketSubresource(r) {
 		writeError(w, r, "NotImplemented", "This operation is not implemented", http.StatusNotImplemented)
 		return
@@ -74,6 +132,10 @@ func handleCreateBucket(s *server.Server, w http.ResponseWriter, r *http.Request
 }
 
 func handleDeleteBucket(s *server.Server, w http.ResponseWriter, r *http.Request) {
+	if op, noop := bucketSubresourceNoop(r); noop {
+		handleBucketSubresourceNoop(s, w, r, op, http.StatusNoContent)
+		return
+	}
 	if namesBucketSubresource(r) {
 		writeError(w, r, "NotImplemented", "This operation is not implemented", http.StatusNotImplemented)
 		return

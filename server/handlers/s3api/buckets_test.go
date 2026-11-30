@@ -262,6 +262,13 @@ func (s *BucketsTestSuite) TestBucketSubresource() {
 		{caseName: "copy with no destination key", method: http.MethodPut, target: "/put-copy/", copySource: "/src/k", wantStatus: http.StatusNotImplemented, wantExists: false},
 		{caseName: "CreateBucket with the SDK operation hint", method: http.MethodPut, target: "/put-xid/?x-id=CreateBucket", wantStatus: http.StatusOK, wantExists: true},
 		{caseName: "DeleteBucket with the SDK operation hint", method: http.MethodDelete, target: "/del-xid/?x-id=DeleteBucket", wantStatus: http.StatusNoContent, wantExists: false},
+		// Subresources s2 accepts as no-ops on an existing bucket (see bucketSubresourceNoop).
+		{caseName: "PutBucketTagging on an existing bucket", method: http.MethodPut, target: "/put-tag?tagging", seed: true, wantStatus: http.StatusOK, wantExists: true},
+		{caseName: "PutBucketEncryption on an existing bucket", method: http.MethodPut, target: "/put-enc?encryption", seed: true, wantStatus: http.StatusOK, wantExists: true},
+		{caseName: "PutPublicAccessBlock on an existing bucket", method: http.MethodPut, target: "/put-pab?publicAccessBlock", seed: true, wantStatus: http.StatusOK, wantExists: true},
+		{caseName: "DeletePublicAccessBlock on an existing bucket", method: http.MethodDelete, target: "/del-pab?publicAccessBlock", seed: true, wantStatus: http.StatusNoContent, wantExists: true},
+		{caseName: "DeleteBucketOwnershipControls on an existing bucket", method: http.MethodDelete, target: "/del-oc?ownershipControls", seed: true, wantStatus: http.StatusNoContent, wantExists: true},
+		{caseName: "PutBucketEncryption on a missing bucket", method: http.MethodPut, target: "/put-enc-missing?encryption", wantStatus: http.StatusNotImplemented, wantExists: false},
 	}
 	for _, tc := range testCases {
 		s.Run(tc.caseName, func() {
